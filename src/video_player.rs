@@ -430,8 +430,20 @@ where
                     }
                 }
 
-                shell.request_redraw();
-            } else {
+                if inner.has_video {
+                    shell.request_redraw();
+                } else {
+                    // gr08: audio only. Nothing to draw, the redraws only
+                    // read the bus (end of stream, tags): four a second.
+                    shell.request_redraw_at(iced::window::RedrawRequest::At(
+                        Instant::now() + Duration::from_millis(250),
+                    ));
+                }
+            } else if inner.settling() {
+                // gr08: paused or at the end, redraw only for a while after a
+                // seek, pause or speed change, when their frame is on its way
+                // (`Internal::settle_until`). Upstream polled every 32 ms
+                // forever: a paused player drew 30 frames a second.
                 shell.request_redraw_at(iced::window::RedrawRequest::At(
                     Instant::now() + Duration::from_millis(32),
                 ));
