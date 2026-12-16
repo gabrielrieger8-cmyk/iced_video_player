@@ -430,11 +430,20 @@ where
                     }
                 }
 
+                // gr08: audio only, nothing to draw: no redraw of our own.
+                // The app redraws a few times a second while it plays (its
+                // position tick) and each redraw reads the bus here.
+                // (RedrawRequest::At is avoided: iced_winit keeps a past
+                // WaitUntil deadline and spins the event loop.)
+                if inner.has_video {
+                    shell.request_redraw();
+                }
+            } else if inner.settling() {
+                // gr08: paused or at the end, redraw only for a while after a
+                // seek, pause or speed change, when their frame is on its way
+                // (`Internal::settle_until`). Upstream polled every 32 ms
+                // forever: a paused player drew 30 frames a second.
                 shell.request_redraw();
-            } else {
-                shell.request_redraw_at(iced::window::RedrawRequest::At(
-                    Instant::now() + Duration::from_millis(32),
-                ));
             }
         }
     }

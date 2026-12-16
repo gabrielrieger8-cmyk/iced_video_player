@@ -112,12 +112,34 @@ pub(crate) struct Internal {
     pub(crate) subtitle_text: Arc<Mutex<Option<String>>>,
     pub(crate) upload_text: Arc<AtomicBool>,
 
+    /// gr08: while paused or at the end, the widget keeps redrawing only
+    /// until this instant (a seek's or a pause's frame is on its way), then
+    /// stops: a paused player draws nothing.
+    pub(crate) settle_until: Mutex<Instant>,
+
     #[cfg(not(feature = "wgpu"))]
     pub(crate) handle_opt: Option<img::Handle>,
 }
 
+/// gr08: how long after a seek, pause or speed change a paused player keeps
+/// polling for the frame it brings.
+pub(crate) const SETTLE: Duration = Duration::from_secs(2);
+
 impl Internal {
+    /// gr08: a state change; see `settle_until`.
+    pub(crate) fn settle(&self) {
+        if let Ok(mut until) = self.settle_until.lock() {
+            *until = Instant::now() + SETTLE;
+        }
+    }
+
+    /// gr08: still waiting for the frame of a recent state change?
+    pub(crate) fn settling(&self) -> bool {
+        self.settle_until.lock().map_or(false, |until| Instant::now() < *until)
+    }
+
     pub(crate) fn seek(&self, position: impl Into<Position>, accurate: bool) -> Result<(), Error> {
+        self.settle();
         let position = position.into();
 
         // gstreamer complains if the start & end value types aren't the same
@@ -154,6 +176,7 @@ impl Internal {
     }
 
     pub(crate) fn set_speed(&mut self, speed: f64) -> Result<(), Error> {
+        self.settle();
         let Some(position) = self.source.query_position::<gst::ClockTime>() else {
             return Err(Error::Caps);
         };
@@ -188,6 +211,7 @@ impl Internal {
     }
 
     pub(crate) fn set_paused(&mut self, paused: bool) {
+        self.settle();
         self.source
             .set_state(if paused {
                 gst::State::Paused
@@ -452,6 +476,8 @@ impl Video {
 
             subtitle_text,
             upload_text,
+
+            settle_until: Mutex::new(Instant::now() + SETTLE),
 
             #[cfg(not(feature = "wgpu"))]
             handle_opt: None,
